@@ -1,0 +1,20 @@
+{
+  "Mode": "ReadOnly",
+  "MaxRows": 500,
+  "CommandTimeoutSeconds": 15,
+  "MaxRetries": 2,
+  "EnforceLoopbackOnly": true,
+  "AllowedSchemas": [
+    "dbo"
+  ],
+  "BlockedSchemas": [],
+  "BlockedTables": [],
+  "BlockedColumns": [],
+  "MaskedColumns": [],
+  "AuditLog": {
+    "Enabled": true,
+    "Path": "logs/audit.jsonl",
+    "StorePrompt": true,
+    "StoreSql": true
+  }
+}

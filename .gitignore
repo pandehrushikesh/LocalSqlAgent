@@ -1,0 +1,30 @@
+# .NET build outputs & IDE state
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.cache
+*.log
+TestResults/
+
+# LocalSqlAgent runtime state & private artifacts (never commit!)
+logs/
+**/logs/
+cache/
+**/cache/
+*.jsonl
+
+# Local secrets & overrides
+appsettings.Local.json
+appsettings.*.local.json
+.env
+*.env
+secrets.json
+
+# OS artifacts
+Thumbs.db
+Desktop.ini
+.DS_Store

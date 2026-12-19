@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalSqlAgent — Private T-SQL Assistant</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">SQL</div>
+      <div>
+        <h1>LocalSqlAgent</h1>
+        <p class="subtitle">Private local LLM assistant for SQL Server (T-SQL)</p>
+      </div>
+    </div>
+
+    <div class="badges" id="statusBadges">
+      <span class="badge badge-safe" id="modeBadge">MODE: READ-ONLY</span>
+      <span class="badge badge-safe" id="loopbackBadge">127.0.0.1 ONLY</span>
+      <span class="badge badge-neutral" id="govBadge">Blocked: 0</span>
+      <span class="badge badge-warn" id="dbBadge">DB: checking…</span>
+      <span class="badge badge-warn" id="ollamaBadge">LLM: checking…</span>
+      <label class="model-picker">
+        <span>Model</span>
+        <select id="modelSelect" title="Select local Ollama model"></select>
+      </label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Schema Explorer</h2>
+          <button class="btn-ghost" id="refreshSchemaBtn" title="Refresh schema from SQL Server">↻</button>
+        </div>
+        <input type="search" id="schemaSearch" class="search-input" placeholder="Filter tables or columns…" />
+        <p class="hint-text">Click a table checkbox to pin it into the LLM prompt (otherwise auto-selected).</p>
+        <div id="schemaList" class="schema-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Quick Test Prompts</h2>
+        </div>
+        <div class="sample-list" id="samplePrompts"></div>
+      </section>
+    </aside>
+
+    <section class="workspace">
+      <nav class="tabs">
+        <button class="tab active" data-tab="query">Query Assistant</button>
+        <button class="tab" data-tab="history">Audit History</button>
+      </nav>
+
+      <div id="queryTab" class="tab-pane active">
+        <div class="panel ask-panel">
+          <label for="questionInput" class="field-label">Ask your database in plain English</label>
+          <textarea id="questionInput" rows="3" placeholder="e.g., Show the 2nd highest salary using DENSE_RANK, or list distinct customer cities with order counts…"></textarea>
+          <div class="ask-actions">
+            <div class="pinned-info" id="pinnedInfo">Auto-selecting relevant tables</div>
+            <div class="btn-group">
+              <button class="btn btn-secondary" id="generateOnlyBtn">Generate SQL Only</button>
+              <button class="btn btn-primary" id="askRunBtn">Generate &amp; Run</button>
+            </div>
+          </div>
+          <div id="errorBanner" class="banner banner-error hidden"></div>
+        </div>
+
+        <div class="panel sql-panel">
+          <div class="panel-header">
+            <div class="sql-title">
+              <h2>Generated T-SQL</h2>
+              <span class="meta-chip" id="metaTiming"></span>
+              <span class="meta-chip" id="metaTables"></span>
+              <span class="meta-chip" id="metaRetries"></span>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-ghost" id="copySqlBtn">Copy SQL</button>
+              <button class="btn btn-secondary" id="runManualSqlBtn">Validate &amp; Run SQL</button>
+            </div>
+          </div>
+          <textarea id="sqlEditor" class="sql-editor" rows="7" spellcheck="false" placeholder="Your validated SQL Server query will appear here. You can also edit it and click Validate & Run SQL."></textarea>
+          <div id="validationSummary" class="validation-summary"></div>
+          <details id="attemptsDetails" class="attempts-details hidden">
+            <summary id="attemptsSummary">Attempt trace</summary>
+            <div id="attemptsBody"></div>
+          </details>
+        </div>
+
+        <div class="panel results-panel">
+          <div class="panel-header">
+            <div class="sql-title">
+              <h2>Results</h2>
+              <span class="meta-chip" id="rowCountChip"></span>
+              <span class="meta-chip warn-chip hidden" id="truncatedChip"></span>
+            </div>
+            <button class="btn btn-ghost hidden" id="exportCsvBtn">Export CSV</button>
+          </div>
+          <div id="resultsContainer" class="results-container">
+            <p class="empty-state">Run a question to inspect the SQL and results here. Zero row data is sent to the LLM.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="historyTab" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Local Audit Log (No Row Data Stored)</h2>
+            <button class="btn btn-ghost" id="refreshAuditBtn">Refresh</button>
+          </div>
+          <div id="auditList" class="audit-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

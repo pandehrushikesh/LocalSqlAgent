@@ -1,0 +1,18 @@
+{
+  "DatabaseDescription": "Business operations database covering departments, employees, customers, product catalog, sales orders, invoices, and payments.",
+  "Glossary": {
+    "revenue": "SUM(dbo.Orders.TotalAmount) excluding rows where Status = 'Cancelled'.",
+    "active employees": "dbo.Employees rows where IsActive = 1.",
+    "active products": "dbo.Products rows where IsActive = 1 AND DiscontinuedDate IS NULL.",
+    "second highest": "Use DENSE_RANK() OVER (ORDER BY <col> DESC) and filter WHERE rnk = 2 (handles ties accurately).",
+    "unpaid invoices": "dbo.Invoices rows where Status IN ('Open', 'PartiallyPaid', 'Overdue').",
+    "customers with no orders": "dbo.Customers LEFT JOIN dbo.Orders ON ... WHERE o.OrderId IS NULL (or NOT EXISTS).",
+    "gross margin": "(UnitPrice - CostPrice) / NULLIF(UnitPrice, 0)."
+  },
+  "TableHints": {
+    "dbo.Employees": "ManagerId self-references EmployeeId. Active employees have IsActive = 1.",
+    "dbo.Orders": "TotalAmount already equals SUM(OrderItems.LineTotal) minus DiscountAmount. Exclude Status = 'Cancelled' for sales/revenue.",
+    "dbo.OrderItems": "LineTotal is a persisted computed column (Quantity * UnitPrice).",
+    "dbo.Customers": "Some customers have zero orders intentionally."
+  }
+}

@@ -13,6 +13,8 @@ const state = {
   schema: null,
   pinnedTables: new Set(),
   lastResult: null,
+  lastQuestion: null,
+  lastSql: null,
   busy: false
 };
 
@@ -32,6 +34,7 @@ function bindEvents() {
   el("askRunBtn").addEventListener("click", () => askAgent(true));
   el("generateOnlyBtn").addEventListener("click", () => askAgent(false));
   el("runManualSqlBtn").addEventListener("click", runManualSql);
+  el("explainSqlBtn").addEventListener("click", explainSql);
   el("copySqlBtn").addEventListener("click", copySql);
   el("exportCsvBtn").addEventListener("click", exportCsv);
   el("refreshSchemaBtn").addEventListener("click", () => loadSchema(true));
@@ -77,7 +80,10 @@ async function loadStatus() {
     const res = await fetch("/api/status");
     const data = await res.json();
 
-    el("modeBadge").textContent = `MODE: ${data.mode.toUpperCase()}`;
+    const isDmlMode = String(data.mode || "").toLowerCase() === "dmlconfirm";
+    const modeBadge = el("modeBadge");
+    modeBadge.textContent = isDmlMode ? "MODE: DML (CONFIRM)" : `MODE: ${data.mode.toUpperCase()}`;
+    modeBadge.className = `badge ${isDmlMode ? "badge-warn" : "badge-safe"}`;
     el("loopbackBadge").textContent = data.loopbackOnly ? "127.0.0.1 ONLY" : "NETWORK ALLOWED";
     el("loopbackBadge").className = `badge ${data.loopbackOnly ? "badge-safe" : "badge-warn"}`;
     el("govBadge").textContent = `Blocked: ${data.blockedTablesCount}T / ${data.blockedColumnsCount}C`;
@@ -231,6 +237,7 @@ async function askAgent(execute) {
   showError("");
   setBusy(true, "Thinking locally…");
 
+  const refine = el("refineToggle").checked && state.lastSql;
   try {
     const res = await fetch("/api/ask", {
       method: "POST",
@@ -239,7 +246,9 @@ async function askAgent(execute) {
         question,
         execute,
         modelOverride: el("modelSelect").value || null,
-        includeTables: state.pinnedTables.size > 0 ? Array.from(state.pinnedTables) : null
+        includeTables: state.pinnedTables.size > 0 ? Array.from(state.pinnedTables) : null,
+        previousQuestion: refine ? state.lastQuestion : null,
+        previousSql: refine ? state.lastSql : null
       })
     });
 
@@ -248,6 +257,10 @@ async function askAgent(execute) {
       showError(data.detail || data.error || "Request failed.");
       return;
     }
+    state.lastQuestion = question;
+    state.lastSql = data.finalSql || state.lastSql;
+    el("refineWrap").classList.toggle("hidden", !state.lastSql);
+    el("explainBox").classList.add("hidden");
     renderResponse(data);
   } catch (err) {
     showError(`Network error: ${err.message}`);
@@ -342,15 +355,198 @@ function renderResponse(data) {
     attemptsDetails.classList.add("hidden");
   }
 
-  renderResults(data.result, data.validationPassed, data.executionError);
+  renderDmlPreview(data.dmlPreview);
+  renderResults(data.result, data.validationPassed, data.executionError, Boolean(data.dmlPreview));
 }
 
-function renderResults(result, validationPassed, executionError) {
+function renderDmlPreview(preview) {
+  const panel = el("dmlPreviewPanel");
+  panel.innerHTML = "";
+  panel.className = "dml-preview-panel";
+
+  if (!preview) {
+    panel.classList.add("hidden");
+    return;
+  }
+
+  if (preview.exceedsMaxRows) {
+    panel.classList.add("dml-blocked");
+  }
+
+  const header = document.createElement("div");
+  header.className = "dml-header";
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "sql-title";
+  const kindBadge = document.createElement("span");
+  kindBadge.className = `badge ${preview.exceedsMaxRows ? "badge-danger" : "badge-warn"}`;
+  kindBadge.textContent = `${preview.statementKind.toUpperCase()} DRY-RUN (ROLLED BACK)`;
+  const countChip = document.createElement("span");
+  countChip.className = "meta-chip";
+  countChip.textContent = `${preview.affectedRows} row(s) affected · target ${preview.targetTable || "unknown"} · ${preview.elapsedMilliseconds} ms`;
+  titleWrap.append(kindBadge, countChip);
+
+  const actions = document.createElement("div");
+  actions.className = "btn-group";
+
+  if (preview.token && !preview.exceedsMaxRows && preview.affectedRows > 0) {
+    const commitBtn = document.createElement("button");
+    commitBtn.className = "btn btn-warn";
+    commitBtn.textContent = `Approve & Commit (${preview.affectedRows} row${preview.affectedRows === 1 ? "" : "s"})`;
+    commitBtn.addEventListener("click", () => commitDml(preview, commitBtn, cancelBtn));
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "btn btn-secondary";
+    cancelBtn.textContent = "Discard";
+    cancelBtn.addEventListener("click", () => cancelDml(preview.token, panel));
+    actions.append(commitBtn, cancelBtn);
+  }
+
+  header.append(titleWrap, actions);
+  panel.appendChild(header);
+
+  const note = document.createElement("p");
+  note.className = "dml-note";
+  const expiryText = preview.expiresAtUtc ? ` Approval expires at ${new Date(preview.expiresAtUtc).toLocaleTimeString()}.` : "";
+  note.textContent = `${preview.note || ""}${expiryText}`;
+  panel.appendChild(note);
+
+  if (preview.beforeRows || preview.afterRows) {
+    const grids = document.createElement("div");
+    grids.className = "dml-grids";
+    if (preview.beforeRows) {
+      grids.appendChild(buildPreviewGridBlock(`Before (${preview.beforeRows.rowCount} sample row(s))`, preview.beforeRows));
+    }
+    if (preview.afterRows) {
+      grids.appendChild(buildPreviewGridBlock(`After dry-run (${preview.afterRows.rowCount} sample row(s))`, preview.afterRows));
+    }
+    panel.appendChild(grids);
+  }
+
+  panel.classList.remove("hidden");
+}
+
+function buildPreviewGridBlock(title, result) {
+  const block = document.createElement("div");
+  block.className = "dml-grid-block";
+  const h3 = document.createElement("h3");
+  h3.textContent = title;
+  block.appendChild(h3);
+
+  const wrap = document.createElement("div");
+  wrap.className = "dml-table-wrap";
+  if (!result.rows.length) {
+    const p = document.createElement("p");
+    p.className = "empty-state";
+    p.style.padding = "8px 10px";
+    p.textContent = "No matching sample rows.";
+    wrap.appendChild(p);
+  } else {
+    wrap.appendChild(buildDataTable(result));
+  }
+  block.appendChild(wrap);
+  return block;
+}
+
+async function commitDml(preview, commitBtn, cancelBtn) {
+  const panel = el("dmlPreviewPanel");
+  commitBtn.disabled = true;
+  cancelBtn.disabled = true;
+  commitBtn.textContent = "Committing…";
+
+  try {
+    const res = await fetch("/api/dml/commit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: preview.token, sqlSha256: preview.sqlSha256 })
+    });
+    const data = await res.json();
+    if (data.committed) {
+      panel.className = "dml-preview-panel dml-committed";
+      commitBtn.remove();
+      cancelBtn.remove();
+      const msg = document.createElement("p");
+      msg.className = "dml-note";
+      msg.textContent = `✓ ${data.message} (${data.elapsedMilliseconds} ms)`;
+      panel.prepend(msg);
+    } else {
+      panel.className = "dml-preview-panel dml-blocked";
+      commitBtn.remove();
+      cancelBtn.remove();
+      const msg = document.createElement("p");
+      msg.className = "dml-note";
+      msg.textContent = `✕ ${data.message}${data.error ? ` [${data.error}]` : ""}`;
+      panel.prepend(msg);
+    }
+  } catch (err) {
+    panel.className = "dml-preview-panel dml-blocked";
+    commitBtn.disabled = false;
+    cancelBtn.disabled = false;
+    commitBtn.textContent = "Approve & Commit";
+    showError(`Commit error: ${err.message}`);
+  }
+}
+
+async function cancelDml(token, panel) {
+  try {
+    await fetch("/api/dml/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+  } finally {
+    panel.innerHTML = `<p class="dml-note">Discarded pending DML change. Nothing was committed.</p>`;
+    panel.className = "dml-preview-panel";
+  }
+}
+
+function buildDataTable(result) {
+  const table = document.createElement("table");
+  table.className = "grid";
+
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  result.columns.forEach((col) => {
+    const th = document.createElement("th");
+    th.textContent = col;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  result.rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    row.forEach((val) => {
+      const td = document.createElement("td");
+      if (val === null || val === undefined) {
+        td.textContent = "NULL";
+        td.className = "null-cell";
+      } else {
+        td.textContent = String(val);
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+}
+
+function renderResults(result, validationPassed, executionError, hasDmlPreview) {
   const container = el("resultsContainer");
   const rowChip = el("rowCountChip");
   const truncChip = el("truncatedChip");
   const exportBtn = el("exportCsvBtn");
   state.lastResult = result || null;
+
+  if (hasDmlPreview) {
+    rowChip.textContent = "";
+    truncChip.classList.add("hidden");
+    exportBtn.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
 
   if (!validationPassed) {
     rowChip.textContent = "";
@@ -390,38 +586,39 @@ function renderResults(result, validationPassed, executionError) {
     return;
   }
 
-  const table = document.createElement("table");
-  table.className = "grid";
-
-  const thead = document.createElement("thead");
-  const hr = document.createElement("tr");
-  result.columns.forEach((col) => {
-    const th = document.createElement("th");
-    th.textContent = col;
-    hr.appendChild(th);
-  });
-  thead.appendChild(hr);
-  table.appendChild(thead);
-
-  const tbody = document.createElement("tbody");
-  result.rows.forEach((row) => {
-    const tr = document.createElement("tr");
-    row.forEach((val) => {
-      const td = document.createElement("td");
-      if (val === null || val === undefined) {
-        td.textContent = "NULL";
-        td.className = "null-cell";
-      } else {
-        td.textContent = String(val);
-      }
-      tr.appendChild(td);
-    });
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-
   container.innerHTML = "";
-  container.appendChild(table);
+  container.appendChild(buildDataTable(result));
+}
+
+async function explainSql() {
+  const sql = el("sqlEditor").value.trim();
+  if (!sql || state.busy) return;
+
+  const box = el("explainBox");
+  box.textContent = "Explaining SQL locally (no row data sent)…";
+  box.classList.remove("hidden");
+  el("explainSqlBtn").disabled = true;
+
+  try {
+    const res = await fetch("/api/explain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sql,
+        modelOverride: el("modelSelect").value || null
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      box.textContent = data.detail || data.error || "Could not explain SQL.";
+      return;
+    }
+    box.textContent = `${data.explanation}\n\n— ${data.model} · ${data.elapsedMs} ms (metadata/SQL only, no row data)`;
+  } catch (err) {
+    box.textContent = `Explanation error: ${err.message}`;
+  } finally {
+    el("explainSqlBtn").disabled = false;
+  }
 }
 
 async function copySql() {
@@ -469,9 +666,10 @@ async function loadAudit() {
       card.className = "audit-card";
       const top = document.createElement("div");
       top.className = "audit-top";
+      const actionTag = e.action ? ` · ${e.action}` : "";
       const status = e.validationPassed ? (e.executionError ? "SQL error" : "PASS") : "BLOCKED";
       const leftSpan = document.createElement("span");
-      leftSpan.textContent = `${new Date(e.timestampUtc).toLocaleString()} · ${e.model} · ${status}`;
+      leftSpan.textContent = `${new Date(e.timestampUtc).toLocaleString()} · ${e.model}${actionTag} · ${status}`;
       const rightSpan = document.createElement("span");
       rightSpan.textContent = `${e.rowCount ?? "-"} rows · ${e.elapsedMilliseconds ?? 0} ms`;
       top.append(leftSpan, rightSpan);

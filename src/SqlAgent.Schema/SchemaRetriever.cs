@@ -25,7 +25,8 @@ public sealed partial class SchemaRetriever
         string question,
         SemanticHints? hints,
         int maxTables = 6,
-        IReadOnlyList<string>? explicitTables = null)
+        IReadOnlyList<string>? explicitTables = null,
+        int fullSchemaCacheThreshold = 0)
     {
         if (explicitTables is { Count: > 0 })
         {
@@ -43,7 +44,8 @@ public sealed partial class SchemaRetriever
             }
         }
 
-        if (visibleSchema.Tables.Count <= maxTables)
+        if (visibleSchema.Tables.Count <= maxTables
+            || (fullSchemaCacheThreshold > 0 && visibleSchema.Tables.Count <= fullSchemaCacheThreshold))
         {
             return visibleSchema;
         }

@@ -1,0 +1,107 @@
+[
+  {
+    "Id": "distinct_cities",
+    "Category": "DISTINCT",
+    "Question": "List all distinct cities where customers are located, sorted alphabetically.",
+    "ReferenceSql": "SELECT DISTINCT City FROM dbo.Customers ORDER BY City;",
+    "OrderSensitive": true
+  },
+  {
+    "Id": "second_highest_salary",
+    "Category": "DENSE_RANK",
+    "Question": "Find the 2nd highest salary among active employees using DENSE_RANK.",
+    "ReferenceSql": "WITH Ranked AS (SELECT Salary, DENSE_RANK() OVER (ORDER BY Salary DESC) AS rnk FROM dbo.Employees WHERE IsActive = 1) SELECT DISTINCT Salary FROM Ranked WHERE rnk = 2;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "third_highest_price",
+    "Category": "DENSE_RANK",
+    "Question": "Find the 3rd highest unit price among active products using DENSE_RANK.",
+    "ReferenceSql": "WITH Ranked AS (SELECT UnitPrice, DENSE_RANK() OVER (ORDER BY UnitPrice DESC) AS rnk FROM dbo.Products WHERE IsActive = 1) SELECT DISTINCT UnitPrice FROM Ranked WHERE rnk = 3;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "top5_customers_revenue",
+    "Category": "JOIN + TOP + AGG",
+    "Question": "Show the top 5 customers by total revenue (CustomerName and total revenue), excluding cancelled orders.",
+    "ReferenceSql": "SELECT TOP (5) c.CustomerName, SUM(o.TotalAmount) AS TotalRevenue FROM dbo.Customers c INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId WHERE o.Status <> N'Cancelled' GROUP BY c.CustomerId, c.CustomerName ORDER BY TotalRevenue DESC;",
+    "OrderSensitive": true
+  },
+  {
+    "Id": "customers_no_orders",
+    "Category": "LEFT JOIN / ANTI",
+    "Question": "List the names of customers who have never placed any order.",
+    "ReferenceSql": "SELECT c.CustomerName FROM dbo.Customers c LEFT JOIN dbo.Orders o ON o.CustomerId = c.CustomerId WHERE o.OrderId IS NULL ORDER BY c.CustomerName;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "top_product_per_category",
+    "Category": "ROW_NUMBER PARTITION",
+    "Question": "Show the most expensive product in each category (CategoryName, ProductName, UnitPrice).",
+    "ReferenceSql": "WITH Ranked AS (SELECT c.CategoryName, p.ProductName, p.UnitPrice, ROW_NUMBER() OVER (PARTITION BY p.CategoryId ORDER BY p.UnitPrice DESC, p.ProductId) AS rn FROM dbo.Products p INNER JOIN dbo.Categories c ON c.CategoryId = p.CategoryId) SELECT CategoryName, ProductName, UnitPrice FROM Ranked WHERE rn = 1 ORDER BY CategoryName;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "unpaid_or_overdue_invoices",
+    "Category": "MULTI-JOIN + FILTER",
+    "Question": "List unpaid invoices (InvoiceId, CustomerName, Status, InvoiceAmt, DueDate).",
+    "ReferenceSql": "SELECT i.InvoiceId, c.CustomerName, i.Status, i.InvoiceAmt, i.DueDate FROM dbo.Invoices i INNER JOIN dbo.Orders o ON o.OrderId = i.OrderId INNER JOIN dbo.Customers c ON c.CustomerId = o.CustomerId WHERE i.Status IN (N'Open', N'PartiallyPaid', N'Overdue') ORDER BY i.DueDate;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "employees_with_managers",
+    "Category": "SELF-JOIN",
+    "Question": "Show each employee's first name and their manager's first name (include employees without a manager).",
+    "ReferenceSql": "SELECT e.FirstName AS EmployeeFirstName, m.FirstName AS ManagerFirstName FROM dbo.Employees e LEFT JOIN dbo.Employees m ON m.EmployeeId = e.ManagerId;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "monthly_revenue_2026",
+    "Category": "DATE + GROUP BY",
+    "Question": "Show monthly order count and total revenue for 2026 (OrderMonth, OrderCount, TotalRevenue), excluding cancelled orders, ordered by month.",
+    "ReferenceSql": "SELECT MONTH(OrderDate) AS OrderMonth, COUNT(*) AS OrderCount, SUM(TotalAmount) AS TotalRevenue FROM dbo.Orders WHERE YEAR(OrderDate) = 2026 AND Status <> N'Cancelled' GROUP BY MONTH(OrderDate) ORDER BY OrderMonth;",
+    "OrderSensitive": true
+  },
+  {
+    "Id": "departments_avg_salary_gt120k",
+    "Category": "HAVING",
+    "Question": "List departments whose average active employee salary is greater than 120000 (DepartmentName and average salary).",
+    "ReferenceSql": "SELECT d.DepartmentName, AVG(e.Salary) AS AvgSalary FROM dbo.Departments d INNER JOIN dbo.Employees e ON e.DepartmentId = d.DepartmentId WHERE e.IsActive = 1 GROUP BY d.DepartmentName HAVING AVG(e.Salary) > 120000;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "unshipped_non_cancelled",
+    "Category": "NULL FILTER",
+    "Question": "List non-cancelled orders that have not been shipped yet (OrderId, Status, OrderDate).",
+    "ReferenceSql": "SELECT OrderId, Status, OrderDate FROM dbo.Orders WHERE ShippedDate IS NULL AND Status <> N'Cancelled' ORDER BY OrderId;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "payment_totals_by_method",
+    "Category": "GROUP BY",
+    "Question": "Show total payment amount collected for each payment method (Method, TotalAmount).",
+    "ReferenceSql": "SELECT Method, SUM(Amount) AS TotalAmount FROM dbo.Payments GROUP BY Method;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "active_products_by_category",
+    "Category": "JOIN + COUNT",
+    "Question": "Count how many active products exist in each category (CategoryName, ProductCount).",
+    "ReferenceSql": "SELECT c.CategoryName, COUNT(*) AS ProductCount FROM dbo.Categories c INNER JOIN dbo.Products p ON p.CategoryId = c.CategoryId WHERE p.IsActive = 1 AND p.DiscontinuedDate IS NULL GROUP BY c.CategoryName;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "repeat_customers",
+    "Category": "HAVING COUNT",
+    "Question": "List customers who have placed 2 or more non-cancelled orders (CustomerName, OrderCount).",
+    "ReferenceSql": "SELECT c.CustomerName, COUNT(*) AS OrderCount FROM dbo.Customers c INNER JOIN dbo.Orders o ON o.CustomerId = c.CustomerId WHERE o.Status <> N'Cancelled' GROUP BY c.CustomerId, c.CustomerName HAVING COUNT(*) >= 2;",
+    "OrderSensitive": false
+  },
+  {
+    "Id": "employees_hired_in_2022",
+    "Category": "DATE FILTER",
+    "Question": "List the first and last names of employees hired in 2022.",
+    "ReferenceSql": "SELECT FirstName, LastName FROM dbo.Employees WHERE YEAR(HireDate) = 2022;",
+    "OrderSensitive": false
+  }
+]

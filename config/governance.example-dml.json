@@ -1,0 +1,34 @@
+{
+  "Mode": "DmlConfirm",
+  "MaxRows": 500,
+  "CommandTimeoutSeconds": 15,
+  "MaxRetries": 2,
+  "EnforceLoopbackOnly": true,
+  "Dml": {
+    "RequireWhereClause": true,
+    "MaxAffectedRows": 100,
+    "PreviewSampleRows": 20,
+    "ApprovalTimeoutSeconds": 300,
+    "AllowedWriteTables": [],
+    "BlockedWriteTables": [
+      "dbo.OrderStatusHistory"
+    ]
+  },
+  "AllowedSchemas": [
+    "dbo"
+  ],
+  "BlockedSchemas": [],
+  "BlockedTables": [],
+  "BlockedColumns": [
+    "dbo.Employees.Salary",
+    "dbo.Employees.TaxIdLast4",
+    "dbo.Employees.PersonalEmail"
+  ],
+  "MaskedColumns": [],
+  "AuditLog": {
+    "Enabled": true,
+    "Path": "logs/audit.jsonl",
+    "StorePrompt": true,
+    "StoreSql": true
+  }
+}

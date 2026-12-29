@@ -46,6 +46,9 @@ LoopbackGuard.EnsureLoopback(new Uri(ollamaOptions.BaseUrl), governance.EnforceL
 
 var connectionString = builder.Configuration.GetConnectionString("SqlServer")
     ?? throw new InvalidOperationException("Missing ConnectionStrings:SqlServer in appsettings.json.");
+var writeConnectionString = builder.Configuration.GetConnectionString("SqlServerWrite");
+var usingSeparateWriteConnection = !string.IsNullOrWhiteSpace(writeConnectionString);
+var effectiveWriteConnectionString = usingSeparateWriteConnection ? writeConnectionString! : connectionString;
 
 var schemaCachePath = ResolvePath(contentRoot, builder.Configuration["SqlAgent:SchemaCachePath"] ?? "cache/schema.json");
 
@@ -55,6 +58,11 @@ builder.Services.AddSingleton<ISchemaProvider>(_ => new SqlServerSchemaProvider(
 builder.Services.AddSingleton<SchemaRetriever>();
 builder.Services.AddSingleton<ISqlValidator>(_ => new TSqlAstValidator(governance));
 builder.Services.AddSingleton<ISqlQueryExecutor>(_ => new SqlQueryExecutor(connectionString, governance));
+builder.Services.AddSingleton<IDmlPreviewStore, InMemoryDmlPreviewStore>();
+builder.Services.AddSingleton<IDmlExecutor>(sp => new DmlSqlExecutor(
+    effectiveWriteConnectionString,
+    governance,
+    sp.GetRequiredService<IDmlPreviewStore>()));
 builder.Services.AddSingleton<IAuditLogger>(_ => new JsonlAuditLogger(governance.AuditLog, contentRoot));
 builder.Services.AddHttpClient<ILlmClient, OllamaClient>((http, sp) =>
     new OllamaClient(http, sp.GetRequiredService<OllamaOptions>(), sp.GetRequiredService<GovernanceOptions>()));
@@ -64,6 +72,8 @@ builder.Services.AddSingleton(sp => new SqlAgentOrchestrator(
     sp.GetRequiredService<ILlmClient>(),
     sp.GetRequiredService<ISqlValidator>(),
     sp.GetRequiredService<ISqlQueryExecutor>(),
+    sp.GetRequiredService<IDmlExecutor>(),
+    sp.GetRequiredService<IDmlPreviewStore>(),
     sp.GetRequiredService<IAuditLogger>(),
     sp.GetRequiredService<GovernanceOptions>(),
     sp.GetRequiredService<OllamaOptions>(),
@@ -114,6 +124,9 @@ app.MapGet("/api/status", async (
         maxRows = gov.MaxRows,
         maxRetries = gov.MaxRetries,
         commandTimeoutSeconds = gov.CommandTimeoutSeconds,
+        dmlRequireWhereClause = gov.Dml.RequireWhereClause,
+        dmlMaxAffectedRows = gov.Dml.MaxAffectedRows,
+        usingSeparateWriteConnection,
         blockedSchemasCount = gov.BlockedSchemas.Count,
         blockedTablesCount = gov.BlockedTables.Count,
         blockedColumnsCount = gov.BlockedColumns.Count,
@@ -170,6 +183,46 @@ app.MapPost("/api/run-sql", async (RunSqlRequest request, SqlAgentOrchestrator o
 
     var response = await orchestrator.RunValidatedSqlAsync(request.Sql, ct);
     return Results.Ok(response);
+});
+
+app.MapPost("/api/explain", async (ExplainRequest request, SqlAgentOrchestrator orchestrator, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Sql))
+    {
+        return Results.BadRequest(new { error = "SQL cannot be empty." });
+    }
+
+    try
+    {
+        var response = await orchestrator.ExplainSqlAsync(request, ct);
+        return Results.Ok(response);
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(title: "SQL explanation failed", detail: ex.Message, statusCode: 500);
+    }
+});
+
+app.MapPost("/api/dml/commit", async (DmlCommitRequest request, SqlAgentOrchestrator orchestrator, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Token) || string.IsNullOrWhiteSpace(request.SqlSha256))
+    {
+        return Results.BadRequest(new { error = "Token and SqlSha256 are required." });
+    }
+
+    var result = await orchestrator.CommitDmlAsync(request, ct);
+    return result.Committed ? Results.Ok(result) : Results.Conflict(result);
+});
+
+app.MapPost("/api/dml/cancel", async (DmlCancelRequest request, SqlAgentOrchestrator orchestrator, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(request.Token))
+    {
+        return Results.BadRequest(new { error = "Token is required." });
+    }
+
+    var cancelled = await orchestrator.CancelDmlAsync(request.Token, ct);
+    return Results.Ok(new { cancelled });
 });
 
 app.MapGet("/api/audit", async (int? limit, IAuditLogger audit, CancellationToken ct) =>

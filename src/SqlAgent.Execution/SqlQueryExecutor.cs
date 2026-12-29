@@ -8,6 +8,7 @@ namespace SqlAgent.Execution;
 public interface ISqlQueryExecutor
 {
     Task<QueryExecutionResult> ExecuteSelectAsync(string sql, CancellationToken cancellationToken = default);
+    Task<QueryExecutionResult> ExecuteSelectAsync(string sql, IReadOnlyList<int>? maskedOutputIndices, CancellationToken cancellationToken = default);
 }
 
 public sealed class SqlQueryExecutor : ISqlQueryExecutor
@@ -21,7 +22,13 @@ public sealed class SqlQueryExecutor : ISqlQueryExecutor
         _governance = governance;
     }
 
-    public async Task<QueryExecutionResult> ExecuteSelectAsync(string sql, CancellationToken cancellationToken = default)
+    public Task<QueryExecutionResult> ExecuteSelectAsync(string sql, CancellationToken cancellationToken = default)
+        => ExecuteSelectAsync(sql, null, cancellationToken);
+
+    public async Task<QueryExecutionResult> ExecuteSelectAsync(
+        string sql,
+        IReadOnlyList<int>? maskedOutputIndices,
+        CancellationToken cancellationToken = default)
     {
         var maxRows = Math.Max(1, _governance.MaxRows);
         var timeoutSeconds = Math.Max(1, _governance.CommandTimeoutSeconds);
@@ -42,18 +49,38 @@ public sealed class SqlQueryExecutor : ISqlQueryExecutor
         var maskedFlags = new bool[colCount];
         var maskedNames = new List<string>();
 
-        var maskedSimpleNames = _governance.MaskedColumns
-            .Select(r => GovernanceOptions.Normalize(r).Split('.').Last())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        for (var i = 0; i < colCount; i++)
+        if (maskedOutputIndices is not null)
         {
-            var name = reader.GetName(i);
-            columns[i] = string.IsNullOrWhiteSpace(name) ? $"Column{i + 1}" : name;
-            if (maskedSimpleNames.Contains(columns[i]))
+            // Preferred path: exact 0-based output column indices computed by ScriptDom AST lineage analysis.
+            // Prevents both alias bypass (SELECT Email AS x) and cross-table false positives.
+            var indexSet = maskedOutputIndices.ToHashSet();
+            for (var i = 0; i < colCount; i++)
             {
-                maskedFlags[i] = true;
-                maskedNames.Add(columns[i]);
+                var name = reader.GetName(i);
+                columns[i] = string.IsNullOrWhiteSpace(name) ? $"Column{i + 1}" : name;
+                if (indexSet.Contains(i))
+                {
+                    maskedFlags[i] = true;
+                    maskedNames.Add(columns[i]);
+                }
+            }
+        }
+        else
+        {
+            // Legacy fallback when caller did not provide AST-computed indices.
+            var maskedSimpleNames = _governance.MaskedColumns
+                .Select(r => GovernanceOptions.Normalize(r).Split('.').Last())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            for (var i = 0; i < colCount; i++)
+            {
+                var name = reader.GetName(i);
+                columns[i] = string.IsNullOrWhiteSpace(name) ? $"Column{i + 1}" : name;
+                if (maskedSimpleNames.Contains(columns[i]))
+                {
+                    maskedFlags[i] = true;
+                    maskedNames.Add(columns[i]);
+                }
             }
         }
 

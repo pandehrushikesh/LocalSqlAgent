@@ -17,6 +17,8 @@ public sealed class GovernanceOptions
     public int MaxRetries { get; set; } = 2;
     public bool EnforceLoopbackOnly { get; set; } = true;
 
+    public DmlOptions Dml { get; set; } = new();
+
     public List<string> AllowedSchemas { get; set; } = ["dbo"];
     public List<string> BlockedSchemas { get; set; } = [];
     public List<string> BlockedTables { get; set; } = [];
@@ -131,6 +133,66 @@ public sealed class GovernanceOptions
         => identifier.Trim().Trim('[', ']');
 }
 
+public sealed class DmlOptions
+{
+    /// <summary>
+    /// When true (default), UPDATE and DELETE statements without a WHERE clause are rejected at AST level.
+    /// </summary>
+    public bool RequireWhereClause { get; set; } = true;
+
+    /// <summary>
+    /// Maximum rows a single DML statement is allowed to affect. Exceeding this blocks approval & rolls back.
+    /// </summary>
+    public int MaxAffectedRows { get; set; } = 100;
+
+    /// <summary>
+    /// Maximum sample rows returned in dry-run before/after previews (never logged to audit.jsonl).
+    /// </summary>
+    public int PreviewSampleRows { get; set; } = 20;
+
+    /// <summary>
+    /// Lifetime (in seconds) of a single-use dry-run approval token.
+    /// </summary>
+    public int ApprovalTimeoutSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// Optional explicit allowlist of writable tables ("schema.table" or "table" for dbo).
+    /// Empty means any non-blocked table in AllowedSchemas.
+    /// </summary>
+    public List<string> AllowedWriteTables { get; set; } = [];
+
+    /// <summary>
+    /// Tables that can be queried with SELECT but never modified by INSERT/UPDATE/DELETE.
+    /// </summary>
+    public List<string> BlockedWriteTables { get; set; } = [];
+
+    public bool IsTableWriteAllowed(string schema, string table)
+    {
+        var full = $"{GovernanceOptions.Normalize(schema)}.{GovernanceOptions.Normalize(table)}";
+        var bare = GovernanceOptions.Normalize(table);
+        var isDbo = string.Equals(GovernanceOptions.Normalize(schema), "dbo", StringComparison.OrdinalIgnoreCase);
+
+        if (BlockedWriteTables.Any(b => MatchesTable(b, full, bare, isDbo)))
+        {
+            return false;
+        }
+
+        if (AllowedWriteTables.Count == 0)
+        {
+            return true;
+        }
+
+        return AllowedWriteTables.Any(a => MatchesTable(a, full, bare, isDbo));
+    }
+
+    private static bool MatchesTable(string rule, string full, string bare, bool isDbo)
+    {
+        var nr = GovernanceOptions.Normalize(rule);
+        return string.Equals(nr, full, StringComparison.OrdinalIgnoreCase)
+            || (isDbo && string.Equals(nr, bare, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 public sealed class AuditLogOptions
 {
     public bool Enabled { get; set; } = true;
@@ -149,6 +211,16 @@ public sealed class OllamaOptions
     public double Temperature { get; set; } = 0.0;
     public int TimeoutSeconds { get; set; } = 120;
     public int MaxTablesInPrompt { get; set; } = 6;
+    /// <summary>
+    /// When the visible schema has at most this many tables, always include the full schema
+    /// in a deterministic order so Ollama reuses its CPU KV cache across consecutive queries.
+    /// </summary>
+    public int FullSchemaCacheThreshold { get; set; } = 12;
+    public string KeepAlive { get; set; } = "15m";
+    /// <summary>
+    /// Optional Ollama thinking toggle (e.g. false for qwen3 models to skip slow reasoning blocks).
+    /// </summary>
+    public bool? DisableThinkingForReasoningModels { get; set; } = true;
 }
 
 public sealed class SemanticHints

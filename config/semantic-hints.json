@@ -13,6 +13,7 @@
     "dbo.Employees": "ManagerId self-references EmployeeId. Active employees have IsActive = 1.",
     "dbo.Orders": "TotalAmount already equals SUM(OrderItems.LineTotal) minus DiscountAmount. Exclude Status = 'Cancelled' for sales/revenue.",
     "dbo.OrderItems": "LineTotal is a persisted computed column (Quantity * UnitPrice).",
-    "dbo.Customers": "Some customers have zero orders intentionally."
+    "dbo.Customers": "Some customers have zero orders intentionally.",
+    "dbo.Invoices": "Invoices has NO CustomerId column. Join dbo.Invoices -> dbo.Orders (OrderId) -> dbo.Customers (CustomerId)."
   }
 }

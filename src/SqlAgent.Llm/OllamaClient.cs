@@ -13,6 +13,7 @@ public interface ILlmClient
         string systemPrompt,
         string userPrompt,
         string? modelOverride = null,
+        double? temperatureOverride = null,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken = default);
@@ -40,20 +41,27 @@ public sealed class OllamaClient : ILlmClient
         string systemPrompt,
         string userPrompt,
         string? modelOverride = null,
+        double? temperatureOverride = null,
         CancellationToken cancellationToken = default)
     {
         LoopbackGuard.EnsureLoopback(_http.BaseAddress!, _governance.EnforceLoopbackOnly, "Ollama endpoint");
 
         var model = string.IsNullOrWhiteSpace(modelOverride) ? _options.Model : modelOverride.Trim();
+        var disableThinking = _options.DisableThinkingForReasoningModels == true
+            && (model.Contains("qwen3", StringComparison.OrdinalIgnoreCase)
+                || model.Contains("r1", StringComparison.OrdinalIgnoreCase));
+
         var request = new OllamaGenerateRequest
         {
             Model = model,
             System = systemPrompt,
             Prompt = userPrompt,
             Stream = false,
+            KeepAlive = _options.KeepAlive,
+            Think = disableThinking ? false : null,
             Options = new OllamaRuntimeOptions
             {
-                Temperature = _options.Temperature,
+                Temperature = temperatureOverride ?? _options.Temperature,
                 NumCtx = _options.ContextWindow
             }
         };
@@ -102,6 +110,14 @@ public sealed class OllamaClient : ILlmClient
 
         [JsonPropertyName("stream")]
         public bool Stream { get; init; }
+
+        [JsonPropertyName("keep_alive")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? KeepAlive { get; init; }
+
+        [JsonPropertyName("think")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Think { get; init; }
 
         [JsonPropertyName("options")]
         public OllamaRuntimeOptions? Options { get; init; }

@@ -380,7 +380,7 @@ function renderDmlPreview(preview) {
   titleWrap.className = "sql-title";
   const kindBadge = document.createElement("span");
   kindBadge.className = `badge ${preview.exceedsMaxRows ? "badge-danger" : "badge-warn"}`;
-  kindBadge.textContent = `${preview.statementKind.toUpperCase()} DRY-RUN (ROLLED BACK)`;
+  kindBadge.textContent = `${formatStatementKind(preview.statementKind)} DRY-RUN (ROLLED BACK)`;
   const countChip = document.createElement("span");
   countChip.className = "meta-chip";
   countChip.textContent = `${preview.affectedRows} row(s) affected · target ${preview.targetTable || "unknown"} · ${preview.elapsedMilliseconds} ms`;
@@ -424,6 +424,12 @@ function renderDmlPreview(preview) {
   }
 
   panel.classList.remove("hidden");
+}
+
+function formatStatementKind(kind) {
+  const names = { 0: "SELECT", 1: "INSERT", 2: "UPDATE", 3: "DELETE", 4: "OTHER" };
+  if (typeof kind === "number") return names[kind] || "DML";
+  return String(kind || "DML").toUpperCase();
 }
 
 function buildPreviewGridBlock(title, result) {

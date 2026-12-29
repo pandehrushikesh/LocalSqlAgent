@@ -15,6 +15,8 @@ var jsonOpts = new JsonSerializerOptions
     PropertyNameCaseInsensitive = true,
     Converters = { new JsonStringEnumConverter() }
 };
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Load governance config
 var contentRoot = builder.Environment.ContentRootPath;

@@ -103,5 +103,12 @@
     "Question": "List the first and last names of employees hired in 2022.",
     "ReferenceSql": "SELECT FirstName, LastName FROM dbo.Employees WHERE YEAR(HireDate) = 2022;",
     "OrderSensitive": false
+  },
+  {
+    "Id": "last_payment_amount",
+    "Category": "TOP + ORDER BY DATE",
+    "Question": "What is the amount of the last payment done?",
+    "ReferenceSql": "SELECT TOP (1) Amount, PaymentDate FROM dbo.Payments ORDER BY PaymentDate DESC, PaymentId DESC;",
+    "OrderSensitive": true
   }
 ]

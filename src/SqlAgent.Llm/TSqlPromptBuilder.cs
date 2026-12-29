@@ -21,6 +21,7 @@ public static partial class TSqlPromptBuilder
                 - Use TOP (n) or OFFSET ... ROWS FETCH NEXT n ROWS ONLY (with ORDER BY) to limit rows.
                 - For "2nd highest" / "Nth highest" values, prefer DENSE_RANK() OVER (ORDER BY col DESC) in a CTE and filter WHERE rnk = N.
                 - For "top N per group", use ROW_NUMBER() OVER (PARTITION BY group_col ORDER BY metric DESC) in a CTE.
+                - For "last", "latest", or "most recent" row queries, NEVER use MAX(amount/metric); use TOP (1) ORDER BY <date_or_timestamp_col> DESC, <pk_col> DESC (or ASC for first/oldest).
                 - Use explicit column names whenever possible instead of SELECT *.
                 - Qualify tables with schema name (e.g., dbo.Orders) and use exact column names from the schema below.
                 - Follow the exact foreign-key Relationships paths when joining tables — NEVER invent join columns between tables that are not directly linked.
@@ -43,6 +44,7 @@ public static partial class TSqlPromptBuilder
             - Use TOP (n) or OFFSET ... ROWS FETCH NEXT n ROWS ONLY (with ORDER BY) to limit rows.
             - For "2nd highest" / "Nth highest" values, prefer DENSE_RANK() OVER (ORDER BY col DESC) in a CTE and filter WHERE rnk = N.
             - For "top N per group", use ROW_NUMBER() OVER (PARTITION BY group_col ORDER BY metric DESC) in a CTE.
+            - For "last", "latest", or "most recent" row queries, NEVER use MAX(amount/metric); use TOP (1) ORDER BY <date_or_timestamp_col> DESC, <pk_col> DESC (or ASC for first/oldest).
             - Use explicit column names whenever possible instead of SELECT *.
             - Qualify tables with schema name (e.g., dbo.Orders) and use exact column names from the schema below.
             - Follow the exact foreign-key Relationships paths when joining tables — NEVER invent join columns between tables that are not directly linked.
@@ -113,6 +115,8 @@ public static partial class TSqlPromptBuilder
         sb.AppendLine("SQL: WITH Ranked AS (SELECT col, DENSE_RANK() OVER (ORDER BY col DESC) AS rnk FROM dbo.Tbl) SELECT col FROM Ranked WHERE rnk = 2;");
         sb.AppendLine("Q: List parent rows with no matching child rows.");
         sb.AppendLine("SQL: SELECT p.Name FROM dbo.Parents AS p LEFT JOIN dbo.Children AS c ON c.ParentId = p.ParentId WHERE c.ChildId IS NULL;");
+        sb.AppendLine("Q: What is the amount of the last/latest record?");
+        sb.AppendLine("SQL: SELECT TOP (1) r.Amount, r.RecordDate FROM dbo.Records AS r ORDER BY r.RecordDate DESC, r.RecordId DESC;");
 
         if (hints?.Glossary is { Count: > 0 })
         {

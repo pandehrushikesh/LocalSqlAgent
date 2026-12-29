@@ -6,8 +6,11 @@ using SqlAgent.Llm;
 using SqlAgent.Schema;
 using SqlAgent.Security;
 
-namespace SqlAgent.Web.Services;
+namespace SqlAgent.Application;
 
+/// <summary>
+/// Reusable orchestration layer shared across SqlAgent.Web, future MCP servers, VS Code backends, and desktop hosts.
+/// </summary>
 public sealed class SqlAgentOrchestrator
 {
     private readonly ISchemaProvider _schemaProvider;

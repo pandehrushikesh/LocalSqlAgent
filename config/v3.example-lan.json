@@ -1,0 +1,23 @@
+{
+  "Urls": "https://0.0.0.0:5443",
+  "V3": {
+    "ExposureMode": "LanAppOnly",
+    "TemplatesDirectory": "../../templates",
+    "RequireApiKeyOnTemplates": true,
+    "AllowHttpInLanMode": false,
+    "DefaultRateLimitPerMinute": 60,
+    "DefaultCacheTtlSeconds": 30,
+    "Clients": [
+      {
+        "ClientId": "sales-dashboard",
+        "ApiKeySha256": "<REPLACE_WITH_64_CHAR_SHA256_HEX_OF_API_KEY>",
+        "Enabled": true,
+        "RateLimitPerMinute": 120,
+        "AllowedTemplates": [
+          "monthly_revenue",
+          "last_payment"
+        ]
+      }
+    ]
+  }
+}

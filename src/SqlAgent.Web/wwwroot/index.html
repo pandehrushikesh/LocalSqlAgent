@@ -20,6 +20,7 @@
       <span class="badge badge-safe" id="modeBadge">MODE: READ-ONLY</span>
       <span class="badge badge-safe" id="loopbackBadge">127.0.0.1 ONLY</span>
       <span class="badge badge-neutral" id="govBadge">Blocked: 0</span>
+      <span class="badge badge-neutral" id="v3Badge">V3: 0 template(s)</span>
       <span class="badge badge-warn" id="dbBadge">DB: checking…</span>
       <span class="badge badge-warn" id="ollamaBadge">LLM: checking…</span>
       <label class="model-picker">
@@ -52,6 +53,7 @@
     <section class="workspace">
       <nav class="tabs">
         <button class="tab active" data-tab="query">Query Assistant</button>
+        <button class="tab" data-tab="templates">Templates (V3)</button>
         <button class="tab" data-tab="history">Audit History</button>
       </nav>
 
@@ -84,12 +86,45 @@
               <span class="meta-chip" id="metaRetries"></span>
             </div>
             <div class="btn-group">
+              <button class="btn btn-ghost" id="promoteBtn" title="Promote this validated SELECT query to a deterministic V3 API template">Promote to V3</button>
               <button class="btn btn-ghost" id="explainSqlBtn">Explain SQL</button>
               <button class="btn btn-ghost" id="copySqlBtn">Copy SQL</button>
               <button class="btn btn-secondary" id="runManualSqlBtn">Validate &amp; Run SQL</button>
             </div>
           </div>
           <textarea id="sqlEditor" class="sql-editor" rows="7" spellcheck="false" placeholder="Your validated SQL Server query will appear here. You can also edit it and click Validate & Run SQL."></textarea>
+          <div id="promotePanel" class="promote-panel hidden">
+            <div class="panel-header">
+              <h2>Promote to V3 Parameterized API Template</h2>
+              <button class="btn-ghost" id="closePromoteBtn">✕</button>
+            </div>
+            <p class="hint-text">Replace literals with <code>@ParamName</code> placeholders (e.g. <code>WHERE YEAR(OrderDate) = @Year</code>). V3 templates run deterministically with <strong>zero LLM calls</strong> and are locked to Read-Only mode.</p>
+            <div class="promote-grid">
+              <label>Template ID (a-z, 0-9, _ or -)
+                <input type="text" id="tplIdInput" class="search-input" placeholder="e.g. monthly_revenue" />
+              </label>
+              <label>Description
+                <input type="text" id="tplDescInput" class="search-input" placeholder="What does this API return?" />
+              </label>
+              <label>Cache TTL (seconds)
+                <input type="number" id="tplCacheInput" class="search-input" value="30" min="0" max="3600" />
+              </label>
+              <label>Max Rows
+                <input type="number" id="tplMaxRowsInput" class="search-input" value="500" min="1" max="5000" />
+              </label>
+              <label class="promote-span-2">Allowed Client IDs (comma-separated, blank = any authorized client)
+                <input type="text" id="tplClientsInput" class="search-input" placeholder="e.g. sales-dashboard, ops-app" />
+              </label>
+            </div>
+            <label class="field-label" style="margin-top:8px;">Parameterized T-SQL</label>
+            <textarea id="tplSqlInput" class="sql-editor" rows="5" spellcheck="false"></textarea>
+            <div class="ask-actions" style="margin-top:8px;">
+              <button class="btn btn-secondary" id="detectParamsBtn">Detect @Params</button>
+              <button class="btn btn-primary" id="saveTemplateBtn">Save as V3 Template</button>
+            </div>
+            <div id="tplParamsList" class="tpl-params-editor"></div>
+            <div id="promoteMessage" class="hint-text"></div>
+          </div>
           <div id="explainBox" class="explain-box hidden"></div>
           <div id="validationSummary" class="validation-summary"></div>
           <details id="attemptsDetails" class="attempts-details hidden">
@@ -111,6 +146,29 @@
           <div id="resultsContainer" class="results-container">
             <p class="empty-state">Run a question to inspect the SQL and results here. Zero row data is sent to the LLM.</p>
           </div>
+        </div>
+      </div>
+
+      <div id="templatesTab" class="tab-pane">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="sql-title">
+              <h2>Promoted V3 Query Templates (Zero-LLM Runtime API)</h2>
+              <span class="meta-chip" id="v3ModeChip"></span>
+            </div>
+            <button class="btn btn-ghost" id="reloadTemplatesBtn">Reload &amp; Verify</button>
+          </div>
+          <p class="hint-text">Templates are stored as versioned JSON in <code>templates/</code> and verified with SHA-256 + read-only ScriptDom AST on load and execution. Remote LAN clients (when enabled) can ONLY call <code>/api/v3/templates/*</code> with a valid <code>X-Api-Key</code>.</p>
+          <div id="templatesList" class="templates-list"></div>
+        </div>
+        <div class="panel hidden" id="templateResultPanel">
+          <div class="panel-header">
+            <div class="sql-title">
+              <h2>Template Output</h2>
+              <span class="meta-chip" id="templateResultMeta"></span>
+            </div>
+          </div>
+          <div id="templateResultContainer" class="results-container"></div>
         </div>
       </div>
 

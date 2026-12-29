@@ -1,0 +1,28 @@
+{
+  "Id": "monthly_revenue",
+  "Version": 1,
+  "Description": "Monthly order count and total revenue for a given year (excluding Cancelled orders).",
+  "Sql": "SELECT MONTH(o.OrderDate) AS OrderMonth, COUNT(*) AS OrderCount, SUM(o.TotalAmount) AS TotalRevenue FROM dbo.Orders AS o WHERE YEAR(o.OrderDate) = @Year AND o.Status <> N'Cancelled' GROUP BY MONTH(o.OrderDate) ORDER BY OrderMonth;",
+  "SqlSha256": "8dcfdf53e0c389eb91f3282a861deb8fcf087df1993128048ca651a172052b62",
+  "Parameters": [
+    {
+      "Name": "@Year",
+      "Type": "Int",
+      "Required": true,
+      "DefaultValue": "2026",
+      "MinValue": 2000,
+      "MaxValue": 2100,
+      "Description": "4-digit calendar year"
+    }
+  ],
+  "MaxRows": 12,
+  "CommandTimeoutSeconds": 15,
+  "CacheTtlSeconds": 60,
+  "AllowedClients": [],
+  "CreatedAtUtc": "2026-12-29T09:55:00+00:00",
+  "CreatedBy": "seed",
+  "Tags": [
+    "orders",
+    "revenue"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "Id": "last_payment",
+  "Version": 1,
+  "Description": "Returns the most recent payment amount and payment date (ordered by PaymentDate DESC, PaymentId DESC).",
+  "Sql": "SELECT TOP (1) p.Amount, p.PaymentDate FROM dbo.Payments AS p ORDER BY p.PaymentDate DESC, p.PaymentId DESC;",
+  "SqlSha256": "da6d62e9f026059fa1529ada3e0d7c7596da940c60ad802e0486bda47b5f1bce",
+  "Parameters": [],
+  "MaxRows": 1,
+  "CommandTimeoutSeconds": 15,
+  "CacheTtlSeconds": 30,
+  "AllowedClients": [],
+  "CreatedAtUtc": "2026-12-29T09:55:00+00:00",
+  "CreatedBy": "seed",
+  "Tags": [
+    "payments",
+    "kpi"
+  ]
+}

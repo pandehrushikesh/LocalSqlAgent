@@ -193,6 +193,48 @@ public sealed class DmlOptions
     }
 }
 
+public enum V3ExposureMode
+{
+    /// <summary>
+    /// Default safest mode: binds to 127.0.0.1 only. Operator UI + V3 templates stay local.
+    /// </summary>
+    LoopbackOnly = 0,
+
+    /// <summary>
+    /// Opt-in LAN/external app mode: ONLY /api/v3/health and /api/v3/templates/* are reachable from non-loopback IPs,
+    /// with mandatory per-client SHA-256 API keys and rate limiting. All LLM/DML/UI endpoints remain loopback-only.
+    /// </summary>
+    LanAppOnly = 1
+}
+
+public sealed class V3Options
+{
+    public const string SectionName = "V3";
+
+    public V3ExposureMode ExposureMode { get; set; } = V3ExposureMode.LoopbackOnly;
+    public string TemplatesDirectory { get; set; } = "../../templates";
+    public bool RequireApiKeyOnTemplates { get; set; } = false;
+    public bool AllowHttpInLanMode { get; set; } = false;
+    public int DefaultRateLimitPerMinute { get; set; } = 60;
+    public int DefaultCacheTtlSeconds { get; set; } = 0;
+    public List<V3ClientOptions> Clients { get; set; } = [];
+}
+
+public sealed class V3ClientOptions
+{
+    public string ClientId { get; set; } = string.Empty;
+    /// <summary>
+    /// Lowercase hex SHA-256 hash of the client's plaintext API key (never store plaintext keys in config).
+    /// </summary>
+    public string ApiKeySha256 { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+    public int? RateLimitPerMinute { get; set; }
+    /// <summary>
+    /// Template IDs this client may execute. Use ["*"] to allow any template whose AllowedClients permits this client.
+    /// </summary>
+    public List<string> AllowedTemplates { get; set; } = [];
+}
+
 public sealed class AuditLogOptions
 {
     public bool Enabled { get; set; } = true;

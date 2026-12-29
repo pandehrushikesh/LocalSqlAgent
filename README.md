@@ -1,6 +1,6 @@
-# LocalSqlAgent (V1 Read-Only & V2 Controlled DML)
+# LocalSqlAgent (V1 Read-Only · V2 Controlled DML · V3 Data Provider)
 
-Privacy-first, local-LLM assistant for Microsoft SQL Server (T-SQL). Runs completely on `127.0.0.1` using **Ollama** + **.NET 10** + **Microsoft.SqlServer.TransactSql.ScriptDom (`TSql170Parser`)**.
+Privacy-first, local-LLM assistant and governed data provider for Microsoft SQL Server (T-SQL). Runs completely on `127.0.0.1` by default using **Ollama** + **.NET 10** + **Microsoft.SqlServer.TransactSql.ScriptDom (`TSql170Parser`)**.
 
 ## Why it stays private
 - **Zero row data leaves your database to the LLM:** only table/column/FK metadata (and SQL text for `/api/explain`) goes into the local Ollama prompt. Query results go straight from SQL Server to your local browser grid.
@@ -25,28 +25,46 @@ Privacy-first, local-LLM assistant for Microsoft SQL Server (T-SQL). Runs comple
 - **Zero-trust approval gate:** clicking **Approve & Commit** sends a single-use, expiring, SHA-256-verified token (`POST /api/dml/commit`), re-validates the AST, and automatically **aborts and rolls back** if `rowsAffected` drifts from the dry-run count (`ROW_COUNT_DRIFT`) or exceeds `MaxAffectedRows`.
 - **Optional separate write login:** keep `ConnectionStrings:SqlServer` on a `db_datareader` account and set `ConnectionStrings:SqlServerWrite` to a least-privilege writer login.
 
+### V3 — Governed Application Data Provider (Zero-LLM Runtime API)
+- **Design-time LLM, deterministic runtime:** promote validated V1 `SELECT` queries into versioned JSON templates under `templates/{id}.v{version}.json` (Git-friendly, SHA-256 verified on load and execution).
+- **Strict Read-Only enforcement:** `TemplateSecurityValidator` always validates templates against a `ReadOnly` governance clone — even when the local operator has V2 `DmlConfirm` enabled.
+- **SQL-injection-proof parameters:** ScriptDom detects `@param` references; runtime binds strictly typed `SqlParameter`s (`String`, `Int`, `BigInt`, `Decimal`, `Bool`, `Date`, `DateTime`, `Guid`) with `MinValue`/`MaxValue`/`MaxLength` checks and optional per-template in-memory caching.
+- **LAN App Mode (opt-in, fail-closed):** setting `V3:ExposureMode = "LanAppOnly"` (see `config/v3.example-lan.json`) exposes **ONLY** `/api/v3/health` and authorized `/api/v3/templates/*` read/execute endpoints to non-loopback clients — with mandatory SHA-256 hashed `X-Api-Key` auth (constant-time comparison), HTTPS enforcement (unless explicitly bypassed behind a TLS reverse proxy), and per-client rate limiting (`429 Too Many Requests` + `Retry-After`). All LLM, DML, schema, audit, promote, delete, and UI endpoints remain strictly loopback-only (`403 Forbidden` remotely).
+- **Shared host architecture:** `SqlAgent.Application` and `SqlAgent.Templates` are pure libraries reusable by future MCP servers, VS Code extensions, or desktop apps.
+
 ## Architecture
-- `src/SqlAgent.Core` — config (`GovernanceOptions`, `DmlOptions`, `OllamaOptions`, `SemanticHints`), contracts, `LoopbackGuard`
+- `src/SqlAgent.Application` — reusable `SqlAgentOrchestrator` shared across hosts (web UI, future MCP/VS Code/desktop)
+- `src/SqlAgent.Templates` — versioned JSON `FileTemplateRegistry`, `TemplateSecurityValidator` (SHA-256 + ReadOnly AST + drift checks + typed param binding), and cached `ParameterizedTemplateExecutor`
+- `src/SqlAgent.Core` — config (`GovernanceOptions`, `DmlOptions`, `V3Options`, `OllamaOptions`, `SemanticHints`), contracts, `LoopbackGuard`
 - `src/SqlAgent.Schema` — `sys.*` SQL Server introspector, local cache, keyword+FK `SchemaRetriever`, governance filter
 - `src/SqlAgent.Llm` — loopback-only `OllamaClient` + T-SQL prompt builder (V1/V2 system prompts, explain prompt, follow-up refinement, `<think>` stripping)
 - `src/SqlAgent.Security` — `TSqlAstValidator` (`ScriptDom TSql170Parser`), AST masking lineage analyzer, and DML `PreviewSelectSql` builder
 - `src/SqlAgent.Execution` — `SqlQueryExecutor` (timeout, `MaxRows`, AST-index masking), `DmlSqlExecutor` + `InMemoryDmlPreviewStore`, and `JsonlAuditLogger`
-- `src/SqlAgent.Web` — ASP.NET Core Minimal API (string enum JSON serialization) + offline web UI on `http://127.0.0.1:5055`
+- `src/SqlAgent.Web` — ASP.NET Core Minimal API (`V3AccessMiddleware` + string enum JSON serialization) + offline web UI on `http://127.0.0.1:5055`
+- `templates/` — Git-friendly versioned V3 JSON templates (`last_payment.v1.json`, `monthly_revenue.v1.json`)
 - `db/seed/` — `SqlAgentLab` schema, realistic synthetic data (ties, NULLs, orphan customers, out-of-order `PaymentDate`/`PaymentId`, synthetic sensitive columns), `03_readonly_user.sql`, and `04_dml_writer_user.sql`
-- `tests/SqlAgent.Tests` — unit tests (V1 security, AST masking, alias scoping, V2 DML guardrails, approval store) + opt-in live SQL Server 2025 V2 integration test (`LiveSqlServerV2Tests`)
+- `tests/SqlAgent.Tests` — unit tests (V1/V2/V3 security, AST masking, templates, tamper detection) + opt-in live SQL Server 2025 V2/V3 integration tests
 - `tools/SqlAgent.Benchmark` — reproducible `SqlAgentLab` eval suite comparing local models on exact result match, AST@1, retries, and warm CPU latency (currently 16 questions, including `last_payment_amount`)
 
-## API Endpoints (Localhost Only)
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/api/status` | Mode, loopback/governance counts, DB & Ollama health, installed local models |
-| `GET` | `/api/schema?refresh=false` | Governance-filtered database schema metadata |
-| `POST` | `/api/ask` | Generate (and optionally execute or dry-run) T-SQL from plain English; supports follow-up refinement |
-| `POST` | `/api/run-sql` | Validate and execute (or dry-run) manual T-SQL from the editor |
-| `POST` | `/api/explain` | On-demand plain-English explanation of a T-SQL query (SQL text only, no row data) |
-| `POST` | `/api/dml/commit` | Commit a pending V2 DML dry-run using a single-use SHA-256 approval token |
-| `POST` | `/api/dml/cancel` | Discard a pending V2 DML dry-run token |
-| `GET` | `/api/audit?limit=40` | Recent local audit entries (metadata only, no row data) |
+## API Endpoints
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/status` | Loopback only | Mode, loopback/governance/V3 counts, DB & Ollama health, installed models |
+| `GET` | `/api/schema?refresh=false` | Loopback only | Governance-filtered database schema metadata |
+| `POST` | `/api/ask` | Loopback only | Generate (and execute or dry-run) T-SQL from plain English; supports refinement |
+| `POST` | `/api/run-sql` | Loopback only | Validate and execute (or dry-run) manual T-SQL from the editor |
+| `POST` | `/api/explain` | Loopback only | On-demand plain-English explanation of T-SQL (SQL text only, no row data) |
+| `POST` | `/api/dml/commit` | Loopback only | Commit a pending V2 DML dry-run using a single-use SHA-256 approval token |
+| `POST` | `/api/dml/cancel` | Loopback only | Discard a pending V2 DML dry-run token |
+| `GET` | `/api/audit?limit=40` | Loopback only | Recent local audit entries (metadata only, no row data) |
+| `GET` | `/api/v3/health` | Loopback / LAN | Safe health probe (status, exposure mode, template counts) |
+| `GET` | `/api/v3/templates` | Loopback / LAN (Key) | List authorized templates (SQL hidden for remote clients) |
+| `POST` | `/api/v3/templates/{id}/execute` | Loopback / LAN (Key + Rate Limit) | Deterministically execute latest valid template version |
+| `POST` | `/api/v3/templates/{id}/v{version}/execute` | Loopback / LAN (Key + Rate Limit) | Deterministically execute a pinned template version |
+| `POST` | `/api/v3/templates/inspect-params` | Loopback only | Detect `@param` placeholders via ScriptDom |
+| `POST` | `/api/v3/templates/promote` | Loopback only | Promote validated read-only T-SQL into next template version |
+| `POST` | `/api/v3/templates/reload` | Loopback only | Reload `templates/` from disk and re-run SHA-256/AST/drift checks |
+| `DELETE` | `/api/v3/templates/{id}?version=n` | Loopback only | Remove a template version and clear its cache |
 
 ## Benchmark Results (Ryzen 7 5700U, 16 GB RAM, CPU-only)
 
@@ -77,11 +95,11 @@ sqlcmd -S localhost -E -i db\seed\02_seed.sql
 
 ### 2. Run tests
 ```powershell
-# Offline unit tests (58 tests)
+# Offline unit tests (65 tests)
 dotnet test
 
-# Opt-in live SQL Server V2 integration test against SqlAgentLab (cleans up its own test row)
-$env:SQLAGENT_LIVE_DB="1"; dotnet test --filter FullyQualifiedName~LiveSqlServerV2Tests
+# Opt-in live SQL Server V2 & V3 integration tests against SqlAgentLab
+$env:SQLAGENT_LIVE_DB="1"; dotnet test --filter "FullyQualifiedName~LiveSqlServerV2Tests|FullyQualifiedName~LiveV3TemplateExecution"
 Remove-Item Env:SQLAGENT_LIVE_DB
 ```
 
@@ -112,7 +130,26 @@ dotnet run --project src\SqlAgent.Web
   Remove-Item config\governance.backup.json
   ```
 
+## Enabling V3 LAN App Mode (Optional)
+Default `V3:ExposureMode` is **`LoopbackOnly`**. To expose **only** read-only promoted templates to external/LAN apps:
+1. Generate a strong API key and compute its SHA-256 hex hash in PowerShell (never store the plaintext key in config):
+   ```powershell
+   $key = [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Max 256 }))
+   $hash = ([BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($key))) -replace '-','').ToLowerInvariant()
+   Write-Host "KEY (give to client): $key"
+   Write-Host "SHA256 (put in config): $hash"
+   ```
+2. Merge `config/v3.example-lan.json` into your local config with your TLS URL (`https://...`), `ClientId`, `ApiKeySha256`, `RateLimitPerMinute`, and `AllowedTemplates`.
+3. External clients call:
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri "https://<host>:5443/api/v3/templates/monthly_revenue/execute" `
+     -Headers @{ "X-Api-Key" = $key } -ContentType "application/json" `
+     -Body '{"parameters":{"Year":2026}}'
+   ```
+   Ollama remains locked to `127.0.0.1`, and `/api/ask`, `/api/dml/*`, `/api/audit`, `/api/schema`, and the UI return `403 Forbidden` to non-loopback callers.
+
 ## Roadmap
 - **V1 (complete & hardened):** Read-only `SELECT`/CTE assistant, ScriptDom `TSql170` guardrails, AST-lineage masking, unbound-alias checks, on-demand `/api/explain`, follow-up refinement toggle, latest-row query guidance, local audit log, offline UI
 - **V2 (implemented & verified live):** Controlled DML mode (`AgentMode.DmlConfirm`) with transactional dry-run preview (`ROLLBACK`), Before/After grids, write-table policies, single-use SHA-256 approval gate, and optimistic row-count drift protection
-- **V3 (planned):** Promoted parameterized query templates (design-time LLM, deterministic runtime API with zero LLM on the hot path), decoupled `SqlAgent.Application` library, scoped per-client API keys, local MCP server, and VS Code extension
+- **V3 (Phases 3A–3C implemented & verified):** Shared `SqlAgent.Application`, versioned JSON `SqlAgent.Templates` registry with SHA-256/AST/drift checks, typed parameterized executor with caching, LAN app mode with mandatory SHA-256 API keys & rate limiting, UI Promote flow & Templates tab
+- **V3 Next (Phase 3D):** Local MCP server (`SqlAgent.Mcp`) and VS Code extension calling the local API

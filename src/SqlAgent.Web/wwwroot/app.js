@@ -34,6 +34,11 @@ function bindEvents() {
   el("askRunBtn").addEventListener("click", () => askAgent(true));
   el("generateOnlyBtn").addEventListener("click", () => askAgent(false));
   el("runManualSqlBtn").addEventListener("click", runManualSql);
+  el("promoteBtn").addEventListener("click", openPromotePanel);
+  el("closePromoteBtn").addEventListener("click", () => el("promotePanel").classList.add("hidden"));
+  el("detectParamsBtn").addEventListener("click", detectTemplateParams);
+  el("saveTemplateBtn").addEventListener("click", savePromotedTemplate);
+  el("reloadTemplatesBtn").addEventListener("click", reloadTemplates);
   el("explainSqlBtn").addEventListener("click", explainSql);
   el("copySqlBtn").addEventListener("click", copySql);
   el("exportCsvBtn").addEventListener("click", exportCsv);
@@ -53,8 +58,11 @@ function switchTab(name) {
     t.classList.toggle("active", t.dataset.tab === name);
   });
   el("queryTab").classList.toggle("active", name === "query");
+  el("templatesTab").classList.toggle("active", name === "templates");
   el("historyTab").classList.toggle("active", name === "history");
-  if (name === "history") {
+  if (name === "templates") {
+    loadTemplates();
+  } else if (name === "history") {
     loadAudit();
   }
 }
@@ -87,6 +95,17 @@ async function loadStatus() {
     el("loopbackBadge").textContent = data.loopbackOnly ? "127.0.0.1 ONLY" : "NETWORK ALLOWED";
     el("loopbackBadge").className = `badge ${data.loopbackOnly ? "badge-safe" : "badge-warn"}`;
     el("govBadge").textContent = `Blocked: ${data.blockedTablesCount}T / ${data.blockedColumnsCount}C`;
+    const v3Badge = el("v3Badge");
+    if (v3Badge) {
+      const invalidNote = data.v3InvalidTemplateCount > 0 ? ` (${data.v3InvalidTemplateCount} invalid)` : "";
+      const exp = String(data.v3ExposureMode || "LoopbackOnly");
+      v3Badge.textContent = `V3: ${data.v3TemplateCount || 0} tpl${invalidNote} · ${exp === "LanAppOnly" ? "LAN API" : "LOCAL"}`;
+      v3Badge.className = `badge ${data.v3InvalidTemplateCount > 0 ? "badge-danger" : (exp === "LanAppOnly" ? "badge-warn" : "badge-neutral")}`;
+    }
+    const v3Chip = el("v3ModeChip");
+    if (v3Chip) {
+      v3Chip.textContent = `Exposure: ${data.v3ExposureMode || "LoopbackOnly"} · Clients: ${data.v3ClientCount || 0}`;
+    }
 
     const dbBadge = el("dbBadge");
     if (data.databaseConnected) {
@@ -654,6 +673,313 @@ function exportCsv() {
   a.download = "localsqlagent-results.csv";
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+function openPromotePanel() {
+  const sql = el("sqlEditor").value.trim();
+  el("tplSqlInput").value = sql;
+  el("tplDescInput").value = el("questionInput").value.trim();
+  el("promoteMessage").textContent = "";
+  el("tplParamsList").innerHTML = "";
+  el("promotePanel").classList.remove("hidden");
+  if (sql) {
+    detectTemplateParams();
+  }
+}
+
+async function detectTemplateParams() {
+  const sql = el("tplSqlInput").value.trim();
+  const list = el("tplParamsList");
+  const msg = el("promoteMessage");
+  list.innerHTML = "";
+  if (!sql) return;
+
+  try {
+    const res = await fetch("/api/v3/templates/inspect-params", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sql })
+    });
+    const data = await res.json();
+    if (!data.valid) {
+      msg.style.color = "var(--danger)";
+      msg.textContent = `T-SQL parse error: ${(data.errors || []).join(" | ")}`;
+      return;
+    }
+
+    const params = data.detectedParameters || [];
+    msg.style.color = "var(--muted)";
+    msg.textContent = params.length
+      ? `Detected ${params.length} parameter(s): ${params.join(", ")}`
+      : "No @parameters detected — this will be a zero-parameter read-only API.";
+
+    params.forEach((pName) => {
+      const row = document.createElement("div");
+      row.className = "tpl-param-row";
+      row.dataset.paramName = pName;
+
+      const nameEl = document.createElement("input");
+      nameEl.type = "text";
+      nameEl.className = "search-input";
+      nameEl.value = pName;
+      nameEl.readOnly = true;
+
+      const typeEl = document.createElement("select");
+      typeEl.className = "search-input";
+      ["String", "Int", "BigInt", "Decimal", "Bool", "Date", "DateTime", "Guid"].forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t;
+        opt.textContent = t;
+        if (/year|id|count|qty|top/i.test(pName) && t === "Int") opt.selected = true;
+        else if (/date/i.test(pName) && t === "Date") opt.selected = true;
+        else if (/amt|amount|price|salary|budget/i.test(pName) && t === "Decimal") opt.selected = true;
+        typeEl.appendChild(opt);
+      });
+
+      const reqWrap = document.createElement("label");
+      reqWrap.style.flexDirection = "row";
+      reqWrap.style.alignItems = "center";
+      reqWrap.style.gap = "4px";
+      const reqEl = document.createElement("input");
+      reqEl.type = "checkbox";
+      reqEl.checked = true;
+      reqWrap.append(reqEl, document.createTextNode("Req"));
+
+      const defEl = document.createElement("input");
+      defEl.type = "text";
+      defEl.className = "search-input";
+      defEl.placeholder = "Default (opt)";
+
+      const minEl = document.createElement("input");
+      minEl.type = "text";
+      minEl.className = "search-input";
+      minEl.placeholder = "Min (opt)";
+
+      const maxEl = document.createElement("input");
+      maxEl.type = "text";
+      maxEl.className = "search-input";
+      maxEl.placeholder = "Max (opt)";
+
+      row.append(nameEl, typeEl, reqWrap, defEl, minEl, maxEl);
+      list.appendChild(row);
+    });
+  } catch (err) {
+    msg.style.color = "var(--danger)";
+    msg.textContent = `Inspect failed: ${err.message}`;
+  }
+}
+
+async function savePromotedTemplate() {
+  const id = el("tplIdInput").value.trim().toLowerCase();
+  const description = el("tplDescInput").value.trim();
+  const sql = el("tplSqlInput").value.trim();
+  const cacheTtlSeconds = parseInt(el("tplCacheInput").value || "0", 10);
+  const maxRows = parseInt(el("tplMaxRowsInput").value || "500", 10);
+  const allowedClients = el("tplClientsInput").value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const parameters = Array.from(el("tplParamsList").querySelectorAll(".tpl-param-row")).map((row) => {
+    const inputs = row.querySelectorAll("input, select");
+    const minRaw = inputs[4].value.trim();
+    const maxRaw = inputs[5].value.trim();
+    return {
+      name: inputs[0].value.trim(),
+      type: inputs[1].value,
+      required: inputs[2].checked,
+      defaultValue: inputs[3].value.trim() || null,
+      minValue: minRaw === "" ? null : Number(minRaw),
+      maxValue: maxRaw === "" ? null : Number(maxRaw)
+    };
+  });
+
+  const msg = el("promoteMessage");
+  try {
+    const res = await fetch("/api/v3/templates/promote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, description, sql, parameters, maxRows, cacheTtlSeconds, allowedClients })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      msg.style.color = "var(--danger)";
+      msg.textContent = data.error || "Failed to promote template.";
+      return;
+    }
+
+    msg.style.color = "var(--safe)";
+    msg.textContent = `✓ Saved '${data.id}' v${data.version}! Endpoint: POST /api/v3/templates/${data.id}/execute`;
+    await loadStatus();
+  } catch (err) {
+    msg.style.color = "var(--danger)";
+    msg.textContent = `Promote failed: ${err.message}`;
+  }
+}
+
+async function loadTemplates() {
+  const list = el("templatesList");
+  list.innerHTML = `<p class="empty-state">Loading…</p>`;
+  try {
+    const res = await fetch("/api/v3/templates");
+    const items = await res.json();
+    if (!items.length) {
+      list.innerHTML = `<p class="empty-state">No V3 templates yet. Generate a SELECT query in Query Assistant and click Promote to V3.</p>`;
+      return;
+    }
+
+    list.innerHTML = "";
+    items.forEach((tpl) => {
+      const card = document.createElement("div");
+      card.className = `template-card ${tpl.isValid ? "" : "template-invalid"}`;
+
+      const top = document.createElement("div");
+      top.className = "dml-header";
+      const left = document.createElement("div");
+      left.className = "sql-title";
+
+      const title = document.createElement("strong");
+      title.textContent = `${tpl.id} (v${tpl.version})`;
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `badge ${tpl.isValid ? "badge-safe" : "badge-danger"}`;
+      statusBadge.textContent = tpl.isValid ? "VALID (READ-ONLY)" : "QUARANTINED";
+      const cacheChip = document.createElement("span");
+      cacheChip.className = "meta-chip";
+      cacheChip.textContent = `Cache: ${tpl.cacheTtlSeconds}s · MaxRows: ${tpl.maxRows}`;
+      const clientsChip = document.createElement("span");
+      clientsChip.className = "meta-chip";
+      clientsChip.textContent = tpl.allowedClients?.length ? `Clients: ${tpl.allowedClients.join(", ")}` : "Clients: any authorized";
+      left.append(title, statusBadge, cacheChip, clientsChip);
+
+      const right = document.createElement("div");
+      right.className = "btn-group";
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "btn btn-ghost";
+      copyBtn.textContent = "Copy PowerShell";
+      copyBtn.addEventListener("click", async () => {
+        const bodyObj = {};
+        (tpl.parameters || []).forEach((p) => { bodyObj[p.name.replace(/^@/, "")] = p.defaultValue ?? `<${p.type}>`; });
+        const ps = `Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:5055/api/v3/templates/${tpl.id}/execute" -Headers @{ "X-Api-Key" = "<YOUR_KEY>" } -ContentType "application/json" -Body '${JSON.stringify({ parameters: bodyObj })}'`;
+        await navigator.clipboard.writeText(ps);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy PowerShell"; }, 1400);
+      });
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn btn-ghost";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => deleteTemplate(tpl.id, tpl.version));
+      right.append(copyBtn, delBtn);
+
+      top.append(left, right);
+      card.appendChild(top);
+
+      if (tpl.description) {
+        const desc = document.createElement("div");
+        desc.className = "hint-text";
+        desc.textContent = tpl.description;
+        card.appendChild(desc);
+      }
+
+      if (tpl.integrityErrors?.length) {
+        const errDiv = document.createElement("div");
+        errDiv.style.color = "var(--danger)";
+        errDiv.style.fontSize = "12px";
+        errDiv.textContent = `Integrity errors: ${tpl.integrityErrors.join(" | ")}`;
+        card.appendChild(errDiv);
+      }
+
+      if (tpl.driftWarnings?.length) {
+        const warnDiv = document.createElement("div");
+        warnDiv.style.color = "var(--warn)";
+        warnDiv.style.fontSize = "12px";
+        warnDiv.textContent = `Drift warnings: ${tpl.driftWarnings.join(" | ")}`;
+        card.appendChild(warnDiv);
+      }
+
+      const pre = document.createElement("pre");
+      pre.textContent = tpl.sql;
+      card.appendChild(pre);
+
+      if (tpl.isValid) {
+        const execBar = document.createElement("div");
+        execBar.className = "tpl-exec-bar";
+        const inputs = {};
+        (tpl.parameters || []).forEach((p) => {
+          const lbl = document.createElement("label");
+          lbl.textContent = `${p.name} (${p.type}${p.required ? "*" : ""})`;
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.className = "search-input";
+          inp.style.width = "150px";
+          inp.value = p.defaultValue ?? "";
+          inp.placeholder = p.type;
+          lbl.appendChild(inp);
+          inputs[p.name] = inp;
+          execBar.appendChild(lbl);
+        });
+
+        const runBtn = document.createElement("button");
+        runBtn.className = "btn btn-primary";
+        runBtn.textContent = "Run Template";
+        runBtn.addEventListener("click", () => executeTemplate(tpl.id, tpl.version, inputs));
+        execBar.appendChild(runBtn);
+        card.appendChild(execBar);
+      }
+
+      list.appendChild(card);
+    });
+  } catch (err) {
+    list.innerHTML = `<p class="empty-state">Could not load templates: ${err.message}</p>`;
+  }
+}
+
+async function reloadTemplates() {
+  await fetch("/api/v3/templates/reload", { method: "POST" });
+  await Promise.all([loadTemplates(), loadStatus()]);
+}
+
+async function executeTemplate(id, version, inputs) {
+  const params = {};
+  Object.entries(inputs).forEach(([k, inp]) => {
+    const val = inp.value.trim();
+    if (val !== "") params[k] = val;
+  });
+
+  const panel = el("templateResultPanel");
+  const meta = el("templateResultMeta");
+  const container = el("templateResultContainer");
+  panel.classList.remove("hidden");
+  container.innerHTML = `<p class="empty-state">Executing deterministic SQL…</p>`;
+
+  try {
+    const res = await fetch(`/api/v3/templates/${encodeURIComponent(id)}/v${version}/execute`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parameters: params })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      meta.textContent = "Error";
+      container.innerHTML = `<p class="empty-state" style="color:var(--danger);">${data.error || data.detail || "Execution failed."}</p>`;
+      return;
+    }
+
+    const r = data.result;
+    meta.textContent = `${data.templateId} v${data.version} · ${r.rowCount} row(s) · ${r.elapsedMilliseconds} ms · ${data.cacheHit ? "CACHE HIT" : "LIVE SQL"}`;
+    container.innerHTML = "";
+    if (!r.rows.length) {
+      container.innerHTML = `<p class="empty-state">0 rows returned.</p>`;
+    } else {
+      container.appendChild(buildDataTable(r));
+    }
+  } catch (err) {
+    container.innerHTML = `<p class="empty-state" style="color:var(--danger);">${err.message}</p>`;
+  }
+}
+
+async function deleteTemplate(id, version) {
+  await fetch(`/api/v3/templates/${encodeURIComponent(id)}?version=${version}`, { method: "DELETE" });
+  await Promise.all([loadTemplates(), loadStatus()]);
 }
 
 async function loadAudit() {

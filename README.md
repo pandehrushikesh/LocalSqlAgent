@@ -32,6 +32,33 @@ Privacy-first, local-LLM assistant and governed data provider for Microsoft SQL 
 - **LAN App Mode (opt-in, fail-closed):** setting `V3:ExposureMode = "LanAppOnly"` (see `config/v3.example-lan.json`) exposes **ONLY** `/api/v3/health` and authorized `/api/v3/templates/*` read/execute endpoints to non-loopback clients — with mandatory SHA-256 hashed `X-Api-Key` auth (constant-time comparison), HTTPS enforcement (unless explicitly bypassed behind a TLS reverse proxy), and per-client rate limiting (`429 Too Many Requests` + `Retry-After`). All LLM, DML, schema, audit, promote, delete, and UI endpoints remain strictly loopback-only (`403 Forbidden` remotely).
 - **Shared host architecture:** `SqlAgent.Application` and `SqlAgent.Templates` are pure libraries reusable by future MCP servers, VS Code extensions, or desktop apps.
 
+## Where V3 Sits (Side-by-Side Comparison)
+
+V3 sits right at the **Repository / Read Data-Access boundary** — replacing hard-coded read queries compiled inside each application with a centralized, versioned, governed HTTP data layer.
+
+```text
+Traditional:
+  UI → Controller → Business Logic → Repository (EF Core, compiled C#) → SQL Server
+
+With V3 (for an app that has business logic):
+  UI → Controller → Business Logic → HTTP call to V3 Template API → SQL Server
+
+With V3 (for simple dashboards / reports / internal tools):
+  Dashboard / Script → HTTP call to V3 Template API → SQL Server
+  (no Controller, no EF Core, no Repository boilerplate needed)
+```
+
+### What Happens When the Database Changes?
+
+| Change | Traditional (Controller + EF Core) | With V3 |
+|---|---|---|
+| **DB structure changes** (e.g. `Orders` split into 2 tables, or column `OrderDate` renamed to `PlacedAt`) | Update Entity class → DbContext → Repository query → **recompile & redeploy API** | Regenerate the query in LocalSqlAgent (LLM reads the new schema), alias output columns to match (`AS OrderDate`), promote **`v2`**, click Reload. **App code doesn't even recompile.** |
+| **Query logic changes** (e.g. "exclude `Refunded` orders from revenue too, not just `Cancelled`") | Edit C# LINQ query → rebuild → redeploy API | Promote a new template version (`monthly_revenue.v2.json`), commit the JSON diff in Git, reload. **Zero app redeploy.** |
+| **New report/query needed** (e.g. "top 5 customers this quarter") | Add DTO → Repository method → Service method → Controller endpoint → deploy | Ask LocalSqlAgent → verify results → **Promote to V3** → instant `POST /api/v3/templates/.../execute`. |
+| **Output shape changes** (e.g. UI wants a brand-new field displayed) | Update API + UI | Still update UI (and Business Logic if it inspects that field). V3 isolates the *DB/SQL*, not the UI. |
+
+*Rule of thumb:* keep **EF Core / Repository** for your core domain model, complex writes, and transactional business workflows; use **V3** as the shared, governed **read / reporting data provider** (version-controlled, API-wrapped queries with centralized masking, caching, rate limiting, and no DB credentials inside client apps).
+
 ## Architecture
 - `src/SqlAgent.Application` — reusable `SqlAgentOrchestrator` shared across hosts (web UI, future MCP/VS Code/desktop)
 - `src/SqlAgent.Templates` — versioned JSON `FileTemplateRegistry`, `TemplateSecurityValidator` (SHA-256 + ReadOnly AST + drift checks + typed param binding), and cached `ParameterizedTemplateExecutor`

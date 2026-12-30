@@ -32,6 +32,27 @@ Privacy-first, local-LLM assistant and governed data provider for Microsoft SQL 
 - **LAN App Mode (opt-in, fail-closed):** setting `V3:ExposureMode = "LanAppOnly"` (see `config/v3.example-lan.json`) exposes **ONLY** `/api/v3/health` and authorized `/api/v3/templates/*` read/execute endpoints to non-loopback clients — with mandatory SHA-256 hashed `X-Api-Key` auth (constant-time comparison), HTTPS enforcement (unless explicitly bypassed behind a TLS reverse proxy), and per-client rate limiting (`429 Too Many Requests` + `Retry-After`). All LLM, DML, schema, audit, promote, delete, and UI endpoints remain strictly loopback-only (`403 Forbidden` remotely).
 - **Shared host architecture:** `SqlAgent.Application` and `SqlAgent.Templates` are pure libraries reusable by future MCP servers, VS Code extensions, or desktop apps.
 
+### Phase 3D — Local MCP Server (`src/SqlAgent.Mcp`)
+Zero-dependency JSON-RPC 2.0 **stdio MCP server** so AI tools and editors (VS Code Copilot/MCP, Claude Desktop, Cursor, Antigravity) can safely query your SQL Server **without ever holding DB credentials**:
+- **Tools exposed:** `list_tables`, `describe_table` (governance-filtered), `list_templates`, `run_template` (preferred zero-LLM path), `ask_select` (**always locked to `ReadOnly`** even when operator UI is in `DmlConfirm`), `explain_sql`, and opt-in `preview_dml` (only in `DmlConfirm`, **always rolls back**, omits approval token — `commit_dml` is never exposed to autonomous MCP clients).
+- **Build & register** (see `config/mcp.example.json`):
+  ```powershell
+  dotnet build src\SqlAgent.Mcp
+  ```
+  ```json
+  {
+    "mcpServers": {
+      "local-sql-agent": {
+        "command": "dotnet",
+        "args": [
+          "run", "--project", "C:\\Users\\Prachi\\source\\repos\\LocalSqlAgent\\src\\SqlAgent.Mcp\\SqlAgent.Mcp.csproj",
+          "--no-build", "--", "--root", "C:\\Users\\Prachi\\source\\repos\\LocalSqlAgent"
+        ]
+      }
+    }
+  }
+  ```
+
 ## Where V3 Sits (Side-by-Side Comparison)
 
 V3 sits right at the **Repository / Read Data-Access boundary** — replacing hard-coded read queries compiled inside each application with a centralized, versioned, governed HTTP data layer.
@@ -60,7 +81,8 @@ With V3 (for simple dashboards / reports / internal tools):
 *Rule of thumb:* keep **EF Core / Repository** for your core domain model, complex writes, and transactional business workflows; use **V3** as the shared, governed **read / reporting data provider** (version-controlled, API-wrapped queries with centralized masking, caching, rate limiting, and no DB credentials inside client apps).
 
 ## Architecture
-- `src/SqlAgent.Application` — reusable `SqlAgentOrchestrator` shared across hosts (web UI, future MCP/VS Code/desktop)
+- `src/SqlAgent.Mcp` — zero-dependency stdio MCP JSON-RPC 2.0 server (`list_tables`, `describe_table`, `list_templates`, `run_template`, `ask_select`, `explain_sql`, dry-run-only `preview_dml`; never exposes `commit_dml`)
+- `src/SqlAgent.Application` — reusable `SqlAgentOrchestrator` shared across hosts (web UI, MCP server, future VS Code/desktop)
 - `src/SqlAgent.Templates` — versioned JSON `FileTemplateRegistry`, `TemplateSecurityValidator` (SHA-256 + ReadOnly AST + drift checks + typed param binding), and cached `ParameterizedTemplateExecutor`
 - `src/SqlAgent.Core` — config (`GovernanceOptions`, `DmlOptions`, `V3Options`, `OllamaOptions`, `SemanticHints`), contracts, `LoopbackGuard`
 - `src/SqlAgent.Schema` — `sys.*` SQL Server introspector, local cache, keyword+FK `SchemaRetriever`, governance filter
@@ -179,4 +201,4 @@ Default `V3:ExposureMode` is **`LoopbackOnly`**. To expose **only** read-only pr
 - **V1 (complete & hardened):** Read-only `SELECT`/CTE assistant, ScriptDom `TSql170` guardrails, AST-lineage masking, unbound-alias checks, on-demand `/api/explain`, follow-up refinement toggle, latest-row query guidance, local audit log, offline UI
 - **V2 (implemented & verified live):** Controlled DML mode (`AgentMode.DmlConfirm`) with transactional dry-run preview (`ROLLBACK`), Before/After grids, write-table policies, single-use SHA-256 approval gate, and optimistic row-count drift protection
 - **V3 (Phases 3A–3C implemented & verified):** Shared `SqlAgent.Application`, versioned JSON `SqlAgent.Templates` registry with SHA-256/AST/drift checks, typed parameterized executor with caching, LAN app mode with mandatory SHA-256 API keys & rate limiting, UI Promote flow & Templates tab
-- **V3 Next (Phase 3D):** Local MCP server (`SqlAgent.Mcp`) and VS Code extension calling the local API
+- **V3 Phase 3D (MCP server implemented & tested):** Zero-dependency stdio MCP server (`src/SqlAgent.Mcp`) with governance-filtered tools and no autonomous DML commit; VS Code extension planned next

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "local-sql-agent": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "C:\\Users\\Prachi\\source\\repos\\LocalSqlAgent\\src\\SqlAgent.Mcp\\SqlAgent.Mcp.csproj",
+        "--no-build",
+        "--",
+        "--root",
+        "C:\\Users\\Prachi\\source\\repos\\LocalSqlAgent"
+      ]
+    }
+  }
+}

@@ -4,6 +4,7 @@
     <Project Path="src/SqlAgent.Core/SqlAgent.Core.csproj" />
     <Project Path="src/SqlAgent.Execution/SqlAgent.Execution.csproj" />
     <Project Path="src/SqlAgent.Llm/SqlAgent.Llm.csproj" />
+    <Project Path="src/SqlAgent.Mcp/SqlAgent.Mcp.csproj" />
     <Project Path="src/SqlAgent.Schema/SqlAgent.Schema.csproj" />
     <Project Path="src/SqlAgent.Security/SqlAgent.Security.csproj" />
     <Project Path="src/SqlAgent.Templates/SqlAgent.Templates.csproj" />

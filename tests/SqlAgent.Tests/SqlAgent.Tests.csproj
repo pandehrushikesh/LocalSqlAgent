@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\SqlAgent.Execution\SqlAgent.Execution.csproj" />
     <ProjectReference Include="..\..\src\SqlAgent.Templates\SqlAgent.Templates.csproj" />
     <ProjectReference Include="..\..\src\SqlAgent.Application\SqlAgent.Application.csproj" />
+    <ProjectReference Include="..\..\src\SqlAgent.Mcp\SqlAgent.Mcp.csproj" />
   </ItemGroup>
 
 </Project>
